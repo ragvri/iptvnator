@@ -223,6 +223,7 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
         const uncachedEntries: {
             streamId: number;
             epgChannelId?: string | null;
+            channelName?: string | null;
         }[] = [];
 
         // Apply cached results immediately
