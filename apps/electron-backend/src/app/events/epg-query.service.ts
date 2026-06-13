@@ -80,6 +80,18 @@ export class EpgQueryService {
                     .limit(1);
             }
 
+            // Substring match: the lookup key may be a partial channel name
+            // (e.g. "DISNEY CHANNEL" matching "US: DISNEY CHANNEL ᴿᴬᵂ").
+            if (channel.length === 0) {
+                channel = await db
+                    .select()
+                    .from(schema.epgChannels)
+                    .where(
+                        sql`${schema.epgChannels.displayName} LIKE '%' || ${trimmedChannelId} || '%' COLLATE NOCASE`
+                    )
+                    .limit(1);
+            }
+
             if (channel.length > 0) {
                 results = await db
                     .select()
@@ -165,6 +177,20 @@ export class EpgQueryService {
                         .from(schema.epgChannels)
                         .where(
                             sql`${schema.epgChannels.displayName} = ${channelId} COLLATE NOCASE`
+                        )
+                        .limit(1);
+                }
+
+                // Substring match: the lookup key may be a partial channel name
+                // (e.g. "DISNEY CHANNEL" matching "US: DISNEY CHANNEL ᴿᴬᵂ").
+                // Only attempted when the preceding exact / case-insensitive
+                // matches found nothing.
+                if (channel.length === 0) {
+                    channel = await db
+                        .select()
+                        .from(schema.epgChannels)
+                        .where(
+                            sql`${schema.epgChannels.displayName} LIKE '%' || ${channelId} || '%' COLLATE NOCASE`
                         )
                         .limit(1);
                 }

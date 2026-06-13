@@ -19,6 +19,8 @@ interface CacheEntry {
 export interface EpgQueueEntry {
     streamId: number;
     epgChannelId?: string | null;
+    /** Channel display name — used as a fallback XMLTV lookup key when epgChannelId is empty. */
+    channelName?: string | null;
 }
 
 /**
@@ -116,11 +118,23 @@ export class EpgQueueService implements OnDestroy {
 
         const streamsByEpgId = new Map<string, number[]>();
         for (const entry of normalized) {
-            const id = entry.epgChannelId?.trim();
-            if (!id) continue;
-            const list = streamsByEpgId.get(id) ?? [];
-            list.push(entry.streamId);
-            streamsByEpgId.set(id, list);
+            const epgId = entry.epgChannelId?.trim();
+            if (epgId) {
+                const list = streamsByEpgId.get(epgId) ?? [];
+                list.push(entry.streamId);
+                streamsByEpgId.set(epgId, list);
+                continue;
+            }
+            // Fall back to channel name when the Xtream server provides no
+            // epg_channel_id. The backend's getCurrentProgramsBatch already
+            // resolves display-name lookups when no exact channel-id match
+            // is found.
+            const name = entry.channelName?.trim();
+            if (name) {
+                const list = streamsByEpgId.get(name) ?? [];
+                list.push(entry.streamId);
+                streamsByEpgId.set(name, list);
+            }
         }
 
         // Make the latest viewport visible to any currently running queue
@@ -143,12 +157,17 @@ export class EpgQueueService implements OnDestroy {
             if (id) {
                 this.epgChannelByStreamId.set(entry.streamId, id);
             } else {
-                this.epgChannelByStreamId.delete(entry.streamId);
+                const name = entry.channelName?.trim();
+                if (name) {
+                    this.epgChannelByStreamId.set(entry.streamId, name);
+                } else {
+                    this.epgChannelByStreamId.delete(entry.streamId);
+                }
             }
             this.xmltvPreviewByStreamId.delete(entry.streamId);
         }
-        for (const [epgChannelId, item] of Object.entries(batchResult)) {
-            const streams = streamsByEpgId.get(epgChannelId) ?? [];
+        for (const [lookupKey, item] of Object.entries(batchResult)) {
+            const streams = streamsByEpgId.get(lookupKey) ?? [];
             for (const streamId of streams) {
                 this.xmltvPreviewByStreamId.set(streamId, item);
             }
@@ -249,7 +268,15 @@ export class EpgQueueService implements OnDestroy {
             const xmltv = this.xmltvPreviewByStreamId.get(streamId);
             this.recordSuccess(streamId, xmltv ? [xmltv] : []);
         } catch (error) {
-            this.failureTimestamps.set(streamId, Date.now());
+            // Xtream provider threw (e.g. HTTP 5xx, timeout). Fall back to the
+            // pre-fetched XMLTV preview so users still see EPG when the
+            // provider is unreachable but local XMLTV data exists.
+            const xmltv = this.xmltvPreviewByStreamId.get(streamId);
+            if (xmltv) {
+                this.recordSuccess(streamId, [xmltv]);
+            } else {
+                this.failureTimestamps.set(streamId, Date.now());
+            }
             this.logger.error(
                 `Failed to load EPG for stream ${streamId}`,
                 error

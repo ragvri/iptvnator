@@ -51,6 +51,8 @@ export function withEpg() {
         selectedItem?: () => {
             xtream_id?: number | null;
             epg_channel_id?: string | null;
+            title?: string | null;
+            name?: string | null;
         } | null;
     };
 
@@ -156,6 +158,8 @@ export function withEpg() {
                             await fallbackService.resolveCurrentEpg({
                                 epgChannelId: selectedItem.epg_channel_id,
                                 preferUploaded: preferUploaded(),
+                                channelName:
+                                    selectedItem.title ?? selectedItem.name,
                                 fetchProvider: () =>
                                     fetchFullProvider(
                                         credentials,

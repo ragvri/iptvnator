@@ -99,18 +99,43 @@ export class XtreamXmltvFallbackService {
         epgChannelId: string | null | undefined;
         preferUploaded: boolean;
         fetchProvider: () => Promise<EpgItem[]>;
+        /** Channel display name — used as XMLTV fallback when epgChannelId is empty. */
+        channelName?: string | null;
     }): Promise<EpgItem[]> {
         const id = (args.epgChannelId ?? '').trim();
+        // Fall back to channel name for XMLTV lookup when the Xtream server
+        // provides no epg_channel_id. The backend getChannelPrograms already
+        // resolves display-name matches when exact channel-id lookup fails.
+        const xmltvKey = id || (args.channelName ?? '').trim();
 
-        if (args.preferUploaded && id) {
-            const xmltv = await this.getProgramsForChannel(id);
+        if (args.preferUploaded && xmltvKey) {
+            const xmltv = await this.getProgramsForChannel(xmltvKey);
             if (xmltv.length > 0) return xmltv;
-            return args.fetchProvider();
+            return this.safeFetchProvider(args.fetchProvider);
         }
 
-        const provider = await args.fetchProvider();
-        if (provider.length > 0 || !id) return provider;
-        return this.getProgramsForChannel(id);
+        const provider = await this.safeFetchProvider(args.fetchProvider);
+        if (provider.length > 0 || !xmltvKey) return provider;
+        return this.getProgramsForChannel(xmltvKey);
+    }
+
+    /**
+     * Calls the provider and returns an empty array on failure instead of
+     * throwing, so the XMLTV fallback path is still reachable when the
+     * Xtream server's EPG endpoints are down.
+     */
+    private async safeFetchProvider(
+        fetchProvider: () => Promise<EpgItem[]>
+    ): Promise<EpgItem[]> {
+        try {
+            return await fetchProvider();
+        } catch (error) {
+            this.logger.error(
+                'Provider fetch failed, falling back to XMLTV',
+                error
+            );
+            return [];
+        }
     }
 }
 

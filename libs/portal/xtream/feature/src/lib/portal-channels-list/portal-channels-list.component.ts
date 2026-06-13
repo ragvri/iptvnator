@@ -243,6 +243,7 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
                 uncachedEntries.push({
                     streamId: channel.xtream_id,
                     epgChannelId: channel.epg_channel_id ?? null,
+                    channelName: channel.title ?? channel.name ?? null,
                 });
             }
         }
